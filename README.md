@@ -12,11 +12,13 @@ A desktop-style pet for exteraGram. It walks over the interface, falls with grav
 - Accelerometer shake reaction
 - Random phrases and Telegram event reactions
 - Settings for size, gravity, wandering, phrases, reactions, and shake
-- No network access, telemetry, or auto-updates
+- Optional GitHub release check, off by default; it only opens the release page and never installs updates
+- No telemetry, message access, or automatic downloads
 
 ## Requirements
 
 - exteraGram `12.10.6` or newer
+- Tested on exteraGram `13.1.1`
 
 ## Installation
 
@@ -33,22 +35,37 @@ A desktop-style pet for exteraGram. It walks over the interface, falls with grav
 - Shake the phone to toss it around.
 - Open a chat, receive a message, or send one to trigger reactions.
 
+## Updates
+
+The plugin can check the latest published release in `VoltageMain/opus-5.5` once per day, including pre-releases. The check is disabled by default. When enabled or triggered manually, it only shows the release page. It does not download or install files.
+
 ## Repository
 
 - `opus55_pet.plugin` — complete plugin with embedded sprites
+- `src/opus55_pet.py` — plugin source with the sprite payload placeholder
+- `tools/build_plugin.py` — builds the plugin from source and the local asset pack
+- `requirements.txt` — build dependencies
 - `CHANGELOG.md` — release history
-- `NOTICE.md` — third-party attribution
+
+## Development
+
+The distributed plugin is `opus55_pet.plugin`. To rebuild it, place the Opus 5.5 asset pack at `opus55/assets/packs/opus55/poses/` and run:
+
+```bash
+pip install -r requirements.txt
+python tools/build_plugin.py
+```
+
+The asset pack is not included in this repository.
 
 ## Privacy
 
-The plugin runs locally. It does not send messages, collect data, or make network requests.
+The plugin runs locally. It does not collect analytics or send messages. The only network request is the optional GitHub release check, which is disabled by default and can be triggered manually from the settings.
 
 ## Credits
 
 - Author: [@endware](https://t.me/endware)
-- Pet sprites: ThatLev, Opus 5.5 asset pack
-- Interface reference: Clawd plugin by @itskotovski
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Third-party sprites and reference material are not covered by this license; see [NOTICE.md](NOTICE.md).
+MIT. See [LICENSE](LICENSE).

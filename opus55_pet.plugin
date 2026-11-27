@@ -1,3 +1,4 @@
+import json
 import math
 import random
 import re
@@ -13,13 +14,15 @@ from android.util import Base64, TypedValue
 from android.view import MotionEvent, View
 from android.widget import FrameLayout, ImageView, TextView
 from java import dynamic_proxy, jarray, jint
-from org.telegram.messenger import AndroidUtilities, MessagesController, NotificationCenter, UserObject
+from org.telegram.messenger import ApplicationLoader, AndroidUtilities, MessagesController, NotificationCenter, UserObject
 from org.telegram.ui import ChatActivity, LaunchActivity
 from org.telegram.ui.ActionBar import Theme
 
 from android_utils import R, log, run_on_ui_thread
 from base_plugin import AppEvent, BasePlugin, HookResult, MenuItemData, MenuItemType
-from client_utils import get_last_fragment
+from client_utils import get_last_fragment, run_on_queue
+from ui.alert import AlertDialogBuilder
+from ui.bulletin import BulletinHelper
 from ui.settings import Divider, Header, Selector, Switch, Text
 
 try:
@@ -35,8 +38,8 @@ __description__ = (
     "Перетаскивание, бросок и тряска телефона.\n\n"
     "Opus 5.5 pet for exteraGram: walks around, falls with gravity, stands on message bubbles "
     "and the input field, talks and reacts to messages. Drag, throw, and shake the phone.\n\n"
-    "Настройки: размер, гравитация, прогулки, фразы, реакции Telegram, тряска.\n"
-    "Settings: size, gravity, wandering, phrases, Telegram reactions, shake."
+    "Настройки: размер, гравитация, прогулки, фразы, реакции Telegram, тряска, проверка обновлений.\n"
+    "Settings: size, gravity, wandering, phrases, Telegram reactions, shake, update check."
 )
 __author__ = "@endware"
 __version__ = "0.1.0"
@@ -52,6 +55,10 @@ GRAVITY_ACCEL = 2600.0
 SHAKE_JERK = 14.0
 SHAKE_HITS = 3
 SHAKE_WINDOW = 0.9
+UPDATE_REPO = "VoltageMain/opus-5.5"
+UPDATE_API = "https://api.github.com/repos/VoltageMain/opus-5.5/releases?per_page=1"
+UPDATE_PAGE = "https://github.com/VoltageMain/opus-5.5/releases/latest"
+UPDATE_INTERVAL = 86400
 
 MAX_KEYWORD_TEXT = 400
 MAX_SCAN_MESSAGES = 10
@@ -218,6 +225,8 @@ class Opus55PetPlugin(BasePlugin):
         self._delegate = NewMessagesDelegate(self)
         run_on_ui_thread(self._add_observers)
         run_on_ui_thread(lambda: self._start(greet=True))
+        if self._cfg.get("update_check", False):
+            run_on_ui_thread(lambda: self._check_updates(False), 5000)
 
     def on_plugin_unload(self):
         self._unloaded = True
@@ -286,6 +295,7 @@ class Opus55PetPlugin(BasePlugin):
             "phrases": bool(self.get_setting("phrases", True)),
             "tg_events": bool(self.get_setting("tg_events", True)),
             "shake": bool(self.get_setting("shake", True)),
+            "update_check": bool(self.get_setting("update_check", False)),
         }
 
     def _on_cfg_change(self, key, value):
@@ -296,6 +306,8 @@ class Opus55PetPlugin(BasePlugin):
             run_on_ui_thread(self._rebuild_sprites)
         elif key == "shake":
             run_on_ui_thread(self._start_sensor if value else self._stop_sensor)
+        elif key == "update_check" and value:
+            run_on_ui_thread(lambda: self._check_updates(True))
 
     def _on_menu_toggle(self, context=None):
         show = not self._cfg.get("show", True)
@@ -515,6 +527,7 @@ class Opus55PetPlugin(BasePlugin):
         self._accel_prev = None
         self._shake_hits = []
         self._shake_pending = 0.0
+        self._update_checking = False
 
     def _schedule(self, delay):
         if self._handler is None or self._tick_r is None:
@@ -1139,6 +1152,12 @@ class Opus55PetPlugin(BasePlugin):
         if self._hop_off > 0:
             self._hop_off = 0.0
 
+    def _notify(self, message):
+        try:
+            BulletinHelper.show_info(str(message))
+        except Exception as e:
+            log(f"[{__id__}] bulletin error: {e}")
+
     def _say(self, category, force=False, name=None):
         if self._bubble is None or (not force and not self._cfg.get("phrases", True)):
             return
@@ -1356,6 +1375,137 @@ class Opus55PetPlugin(BasePlugin):
         self._next_action = max(self._next_action, now + 2.5)
         self._schedule(0)
 
+
+    def _check_updates(self, manual=False):
+        if self._unloaded or self._update_checking:
+            return
+        if not manual and not self._cfg.get("update_check", False):
+            return
+        now = int(time.time())
+        if not manual:
+            try:
+                last = int(self.get_setting("last_update_check", 0) or 0)
+            except Exception:
+                last = 0
+            if last and now - last < UPDATE_INTERVAL:
+                return
+        self._update_checking = True
+        if manual:
+            self._notify("Проверяю обновления…")
+        try:
+            run_on_queue(lambda: self._update_worker(manual))
+        except Exception as e:
+            self._update_checking = False
+            log(f"[{__id__}] update queue error: {e}")
+            if manual:
+                self._notify("Не удалось проверить обновления.")
+
+    def _update_worker(self, manual):
+        tag = ""
+        page = UPDATE_PAGE
+        try:
+            headers = {
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "opus55-pet-plugin",
+            }
+            try:
+                import requests
+                response = requests.get(UPDATE_API, headers=headers, timeout=10)
+                if response.status_code != 200:
+                    raise RuntimeError("HTTP %s" % response.status_code)
+                data = response.json()
+            except ImportError:
+                import urllib.request
+                request = urllib.request.Request(UPDATE_API, headers=headers)
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+            if isinstance(data, list):
+                release = data[0] if data else {}
+            elif isinstance(data, dict):
+                release = data
+            else:
+                release = {}
+            tag = str(release.get("tag_name") or "")
+            page = str(release.get("html_url") or UPDATE_PAGE)
+        except Exception as e:
+            log(f"[{__id__}] update check error: {e}")
+            self._update_checking = False
+            if manual and not self._unloaded:
+                run_on_ui_thread(lambda: self._notify("Не удалось проверить обновления."))
+            return
+
+        self._update_checking = False
+        if self._unloaded:
+            return
+        if not manual:
+            try:
+                self.set_setting("last_update_check", int(time.time()))
+            except Exception:
+                pass
+        if not tag:
+            if manual:
+                run_on_ui_thread(lambda: self._notify("Обновлений не найдено."))
+            return
+        if self._version_tuple(tag) > self._version_tuple(__version__):
+            run_on_ui_thread(lambda: self._show_update(tag, page))
+        elif manual:
+            run_on_ui_thread(lambda: self._notify("Обновлений нет. Установлена v" + __version__ + "."))
+
+    def _version_tuple(self, value):
+        text = str(value or "").strip().lower()
+        if text.startswith("v"):
+            text = text[1:]
+        numbers = []
+        for part in re.split(r"[^0-9]+", text):
+            if part:
+                numbers.append(int(part))
+            if len(numbers) >= 3:
+                break
+        while len(numbers) < 3:
+            numbers.append(0)
+        return tuple(numbers[:3])
+
+    def _show_update(self, tag, page):
+        if self._unloaded:
+            return
+        activity = None
+        try:
+            fragment = get_last_fragment()
+            activity = fragment.getParentActivity() if fragment is not None else None
+        except Exception:
+            activity = None
+        if activity is None:
+            self._notify("Доступно обновление " + str(tag) + ".")
+            return
+        try:
+            builder = AlertDialogBuilder(activity)
+            builder.set_title("Доступно обновление")
+            builder.set_message(
+                "Установлена v" + __version__ + ", доступна " + str(tag) + ".\n\n"
+                "Открыть страницу релиза?"
+            )
+
+            def _open(dialog, which):
+                dialog.dismiss()
+                self._open_url(page)
+
+            builder.set_positive_button("Открыть", _open)
+            builder.set_negative_button("Позже", lambda dialog, which: dialog.dismiss())
+            builder.show()
+        except Exception as e:
+            log(f"[{__id__}] update dialog error: {e}")
+            self._notify("Доступно обновление " + str(tag) + ".")
+
+    def _open_url(self, url):
+        try:
+            from android.content import Intent
+            from android.net import Uri
+            intent = Intent(Intent.ACTION_VIEW, Uri.parse(str(url)))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ApplicationLoader.applicationContext.startActivity(intent)
+        except Exception as e:
+            log(f"[{__id__}] open url error: {e}")
+
     def create_settings(self) -> List[Any]:
         return [
             Header(text="Питомец"),
@@ -1415,6 +1565,20 @@ class Opus55PetPlugin(BasePlugin):
                 subtext="Потряси телефон — питомец подпрыгнет и полетит",
                 icon="msg_photo_rotate",
                 on_change=lambda v: self._on_cfg_change("shake", v),
+            ),
+            Header(text="Обновления"),
+            Switch(
+                key="update_check",
+                text="Проверять обновления",
+                default=False,
+                subtext="Раз в сутки проверять релизы на GitHub. Автоустановки нет.",
+                icon="msg_download",
+                on_change=lambda v: self._on_cfg_change("update_check", v),
+            ),
+            Text(
+                text="Проверить сейчас",
+                icon="msg_retry",
+                on_click=lambda _view=None: run_on_ui_thread(lambda: self._check_updates(True)),
             ),
             Divider(),
             Text(

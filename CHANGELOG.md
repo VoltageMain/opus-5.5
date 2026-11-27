@@ -11,9 +11,11 @@ Initial pre-release.
 - Drag, throw, and shake interactions
 - Speech bubbles and Telegram reactions
 - Settings for size, behavior, and reactions
+- Optional GitHub release check (including pre-releases), disabled by default
 - Embedded Opus 5.5 sprites
 
 ### Notes
 
 - Requires exteraGram 12.10.6 or newer.
-- Local-only plugin: no network, telemetry, or auto-updates.
+- Tested on exteraGram 13.1.1.
+- Local-only plugin: no telemetry or automatic downloads. The update check only opens the release page.
