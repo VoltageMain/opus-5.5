@@ -43,7 +43,8 @@ __description__ = (
 )
 __author__ = "@endware"
 __version__ = "0.1.0"
-__app_version__ = ">=12.10.6"
+__app_version__ = ">=13.1.1"
+__min_version__ = ">=13.1.1"
 __icon__ = "FloppatmotherSet/0"
 __category__ = ["fun", "tools"]
 

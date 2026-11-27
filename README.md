@@ -17,7 +17,7 @@ A desktop-style pet for exteraGram. It walks over the interface, falls with grav
 
 ## Requirements
 
-- exteraGram `12.10.6` or newer
+- exteraGram `13.1.1` or newer
 - Tested on exteraGram `13.1.1`
 
 ## Installation

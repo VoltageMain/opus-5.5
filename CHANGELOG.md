@@ -16,6 +16,6 @@ Initial pre-release.
 
 ### Notes
 
-- Requires exteraGram 12.10.6 or newer.
+- Requires exteraGram 13.1.1 or newer.
 - Tested on exteraGram 13.1.1.
 - Local-only plugin: no telemetry or automatic downloads. The update check only opens the release page.
